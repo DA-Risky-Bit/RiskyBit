@@ -122,6 +122,11 @@ services:
     networks:
       - public
       - internal-backend
+    depends_on:
+      db:
+        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
 
   chat-backend:
     image: ghcr.io/da-risky-bit/chat-backend:latest
@@ -142,8 +147,12 @@ services:
     volumes:
       - ./chat-backend/logs/:/app/logs/
     depends_on:
-      - db
-      - ollama
+      db:
+        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
+      ollama:
+        condition: service_healthy
 
   leaderboard-backend:
     image: ghcr.io/da-risky-bit/leaderboard-backend:latest
@@ -162,7 +171,10 @@ services:
     networks:
       - internal-backend
     depends_on:
-      - db
+      db:
+        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
 
   docker-backend:
     image: ghcr.io/da-risky-bit/docker-backend:latest
@@ -184,21 +196,22 @@ services:
     networks:
       - internal-backend
     depends_on:
-      - db
+      db:
+        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
+
 
   db:
     image: *postgres-image
     volumes:
       - db_data:/var/lib/postgresql
-      - ./config/db:/docker-entrypoint-initdb.d
     ports:
       - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_DB: riskybit
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${DB_PASS:?DB_PASS must be set}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:?ADMIN_EMAIL must be set}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD must be set}
     labels:
       - "com.risky-bit.group=infra"
       - "com.risky-bit.display-name=Postgres Database"
@@ -213,19 +226,22 @@ services:
 
   db-migrate:
     image: *postgres-image
-    entrypoint: ["sh", "-c", "psql -v ON_ERROR_STOP=1 -f /docker-entrypoint-initdb.d/00-bootstrap.sql && sh /docker-entrypoint-initdb.d/02-migrate.sh"]
+    entrypoint: ["sh", "/migrations/run.sh"]
     environment:
       PGHOST: db
       PGUSER: postgres
       PGPASSWORD: ${DB_PASS:?DB_PASS must be set}
       PGDATABASE: riskybit
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?ADMIN_EMAIL must be set}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD must be set}
     volumes:
-      - ./config/db:/docker-entrypoint-initdb.d:ro
+      - ./config/db:/migrations:ro
     labels:
       - "com.risky-bit.group=infra"
       - "com.risky-bit.display-name=DB Migrations"
     networks:
       - internal-backend
+    restart: "no"
     depends_on:
       db:
         condition: service_healthy
