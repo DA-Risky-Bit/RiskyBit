@@ -168,7 +168,7 @@ if [ "$CERT_MODE" = "1" ]; then
             -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
             -addext "keyUsage=critical,keyCertSign,cRLSign" \
             -addext "nameConstraints=critical,permitted;DNS:$DOMAIN" \
-            -out "$CA_DIR/ca.pem"
+            -out "$CA_DIR/ca.pem" 2>/dev/null
         echo "--> Generated new CA (valid 10 years)."
     fi
 
