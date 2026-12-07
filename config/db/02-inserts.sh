@@ -38,10 +38,18 @@ ON CONFLICT DO NOTHING;
 SELECT pg_notify('container_jobs', 'backfill');
 
 -- Chat personas the users can talk to, each played by the given Ollama model
+<<<<<<< Updated upstream
 INSERT INTO public.persona (name, description, job_title, biography, contact_info, timezone, model) VALUES
 ('Thomas Berger', 'IT-Security', 'IT-Security Lead', 'Experienced in cybersecurity and risk management.', 'thomas.berger@example.com', 'Europe/Vienna UTC+1', 'rb_qwen'),
 ('Sabine Gruber', 'Personal', 'HR-Manager', 'Dedicated to providing excellent customer service.', 'sabine.gruber@example.com', 'Europe/Vienna UTC+1', 'rb_qwen'),
 ('Maria Huber', 'PR', 'PR-Manager', 'Skilled in media relations and brand management.', 'maria.huber@example.com', 'Europe/Vienna UTC+1', 'rb_qwen');
 
+||||||| Stash base
+=======
+INSERT INTO public.persona (name, description, model) VALUES
+('Thomas Berger', 'IT-Security', 'rb_qwen'),
+('Sabine Gruber', 'Personal', 'rb_qwen'),
+('Maria Huber', 'PR', 'rb_qwen');
+>>>>>>> Stashed changes
 EOSQL
 echo "--> Admin user and lobby code ensured."

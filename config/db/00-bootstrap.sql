@@ -402,3 +402,14 @@ CREATE TABLE IF NOT EXISTS message (
     created_at      timestamptz NOT NULL DEFAULT now(),
     meta            jsonb
 );
+<<<<<<< Updated upstream
+||||||| Stash base
+
+INSERT INTO public.persona (name, description, model) VALUES
+('Thomas Berger', 'IT-Security', 'rb_qwen'),
+('Sabine Gruber', 'Personal', 'rb_qwen'),
+('Maria Huber', 'PR', 'rb_qwen');
+=======
+
+CREATE INDEX IF NOT EXISTS message_conversation_idx ON message (conversation_id, id);
+>>>>>>> Stashed changes
