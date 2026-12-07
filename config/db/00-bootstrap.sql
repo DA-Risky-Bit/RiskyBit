@@ -108,6 +108,30 @@ CREATE TABLE IF NOT EXISTS public.users (
 
 COMMENT ON COLUMN public.users.role IS '0 = standard user (default), 1 = administrator';
 
+CREATE TABLE IF NOT EXISTS public.challenge_instances (
+    user_id         integer      NOT NULL,
+    client_user     varchar      NOT NULL DEFAULT 'player',
+    client_pw       varchar      NOT NULL,
+    server_user     varchar      NOT NULL DEFAULT 'svcuser',
+    server_pw       varchar      NOT NULL,
+    server_key_b64  text         NOT NULL,
+    key_passphrase  varchar,
+    created_at      timestamptz  NOT NULL DEFAULT now(),
+    CONSTRAINT pk_challenge_instances PRIMARY KEY (user_id),
+    CONSTRAINT fk_ci_user FOREIGN KEY (user_id)
+        REFERENCES public.users (id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS public.challenge_solves (
+    user_id    integer      NOT NULL,
+    challenge  varchar      NOT NULL,   -- 'client' or 'server'
+    solved_at  timestamptz  NOT NULL DEFAULT now(),
+    CONSTRAINT pk_challenge_solves PRIMARY KEY (user_id, challenge),
+    CONSTRAINT fk_cs_instance FOREIGN KEY (user_id)
+        REFERENCES public.challenge_instances (user_id) ON DELETE CASCADE,
+    CONSTRAINT ck_cs_challenge CHECK (challenge IN ('client', 'server'))
+);
+
 /* ============================================================================================== */
 /* TABLE: lobby_code (singleton: exactly one row, ever)                                           */
 /* ============================================================================================== */
