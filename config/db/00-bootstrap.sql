@@ -133,6 +133,72 @@ CREATE TABLE IF NOT EXISTS public.challenge_solves (
 );
 
 /* ============================================================================================== */
+/* TABLE: container_jobs (outbox for the container provisioner)                                   */
+/* - one row per thing the provisioner must do for a user: 'create' or 'delete'                   */
+/* - no FK to users on purpose: a 'delete' job must outlive the purged user row                   */
+/* - run_after is both the retry backoff and the lease of a job being processed                   */
+/* ============================================================================================== */
+CREATE TABLE IF NOT EXISTS public.container_jobs (
+    id         bigint      GENERATED ALWAYS AS IDENTITY,
+    user_id    integer     NOT NULL,
+    action     text        NOT NULL,
+    status     text        NOT NULL DEFAULT 'pending',
+    attempts   integer     NOT NULL DEFAULT 0,
+    run_after  timestamptz NOT NULL DEFAULT now(),
+    last_error text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT pk_container_jobs PRIMARY KEY (id),
+    CONSTRAINT ck_container_jobs_action CHECK (action IN ('create', 'delete')),
+    CONSTRAINT ck_container_jobs_status CHECK (status IN ('pending', 'processing', 'done', 'failed', 'cancelled'))
+);
+
+-- At most one open job per user and action
+CREATE UNIQUE INDEX IF NOT EXISTS ux_container_jobs_open
+    ON public.container_jobs (user_id, action)
+    WHERE status IN ('pending', 'processing');
+
+CREATE INDEX IF NOT EXISTS ix_container_jobs_due
+    ON public.container_jobs (run_after)
+    WHERE status IN ('pending', 'processing');
+
+CREATE OR REPLACE FUNCTION public.enqueue_container_create()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_catalog
+AS $$
+BEGIN
+    INSERT INTO public.container_jobs (user_id, action)
+    VALUES (NEW.id, 'create')
+    ON CONFLICT DO NOTHING;
+
+    -- Delivered only when the transaction commits; dropped on rollback.
+    PERFORM pg_notify('container_jobs', 'create:' || NEW.id);
+    RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.enqueue_container_delete()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_catalog
+AS $$
+BEGIN
+    -- A create that has not started yet is pointless now.
+    UPDATE public.container_jobs
+       SET status = 'cancelled', updated_at = now()
+     WHERE user_id = OLD.id AND action = 'create' AND status = 'pending';
+
+    INSERT INTO public.container_jobs (user_id, action)
+    VALUES (OLD.id, 'delete')
+    ON CONFLICT DO NOTHING;
+
+    PERFORM pg_notify('container_jobs', 'delete:' || OLD.id);
+    RETURN NULL;
+END;
+$$;
+
+/* ============================================================================================== */
 /* TABLE: lobby_code (singleton: exactly one row, ever)                                           */
 /* ============================================================================================== */
 CREATE TABLE IF NOT EXISTS public.lobby_code (
@@ -153,6 +219,16 @@ COMMENT ON TABLE public.lobby_code IS
 CREATE OR REPLACE TRIGGER users_enforce_secure_pwd_storage
     BEFORE INSERT OR UPDATE OF hashpass ON public.users
     FOR EACH ROW EXECUTE FUNCTION public.enforce_secure_pwd_storage();
+
+-- Every new user gets a container, atomically with the user row (also for admin/seed/manual inserts).
+CREATE OR REPLACE TRIGGER users_enqueue_container_create
+    AFTER INSERT ON public.users
+    FOR EACH ROW EXECUTE FUNCTION public.enqueue_container_create();
+
+-- Hard delete (e.g. the 72h purge) removes the container. Soft delete keeps it during the grace period.
+CREATE OR REPLACE TRIGGER users_enqueue_container_delete
+    AFTER DELETE ON public.users
+    FOR EACH ROW EXECUTE FUNCTION public.enqueue_container_delete();
 
 /* ============================================================================================== */
 /* SEED: update statuses                                                                          */
@@ -313,7 +389,6 @@ CREATE TABLE IF NOT EXISTS conversation (
 DO $$
 BEGIN
     CREATE TYPE public.message_role AS ENUM ('user', 'assistant');
-    CREATE INDEX message_conversation_idx ON message (conversation_id, id);
 EXCEPTION
     WHEN duplicate_object THEN NULL;
 END
@@ -325,10 +400,5 @@ CREATE TABLE IF NOT EXISTS message (
     role            message_role NOT NULL,
     content         text NOT NULL,
     created_at      timestamptz NOT NULL DEFAULT now(),
-    meta            jsonb                  
+    meta            jsonb
 );
-
-INSERT INTO public.persona (name, description, job_title, biography, contact_info, timezone, model) VALUES
-('Thomas Berger', 'IT-Security', 'IT-Security Lead', 'Experienced in cybersecurity and risk management.', 'thomas.berger@example.com', 'Europe/Vienna UTC+1', 'rb_qwen'),
-('Sabine Gruber', 'Personal', 'HR-Manager', 'Dedicated to providing excellent customer service.', 'sabine.gruber@example.com', 'Europe/Vienna UTC+1', 'rb_qwen'),
-('Maria Huber', 'PR', 'PR-Manager', 'Skilled in media relations and brand management.', 'maria.huber@example.com', 'Europe/Vienna UTC+1', 'rb_qwen');

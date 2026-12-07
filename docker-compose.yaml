@@ -1,7 +1,7 @@
 name: riskybit
 
 x-images:
-  traefik: &traefik-image traefik:v3.7
+  traefik: &traefik-image traefik:v3.8
   postgres: &postgres-image postgres:18-alpine
   ollama: &ollama-image ollama/ollama:0.40.15
 
@@ -190,6 +190,11 @@ services:
       - PGPASSWORD=${DB_PASS:?DB_PASS must be set}
       - PGDATABASE=riskybit
       - INTERNAL_JWT_SECRET=${INTERNAL_SECRET:?INTERNAL_SECRET must be set}
+      # container worker
+      - CH_CLIENT_IMAGE=ghcr.io/da-risky-bit/ch-client:latest
+      - CH_SERVER_IMAGE=ghcr.io/da-risky-bit/ch-server:latest
+      - CH_ADMIN_KEYS=/srv/ch/admin_authorized_keys
+      - CH_NET_BASE=10.200.0.0/16
     labels:
       - "com.risky-bit.group=backend"
       - "com.risky-bit.display-name=Docker Backend"
