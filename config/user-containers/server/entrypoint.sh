@@ -1,6 +1,5 @@
 #!/bin/bash
 echo "svcuser:${SVC_PW:-changeme}" | chpasswd
-unset SVC_PW
 ssh-keygen -A
 
 if [ -n "${SVC_PUBKEY_B64:-}" ]; then
@@ -10,5 +9,6 @@ if [ -n "${SVC_PUBKEY_B64:-}" ]; then
   chmod 600 /home/svcuser/.ssh/authorized_keys
 fi
 
+unset SVC_PW SVC_PUBKEY_B64
 cd /opt/service && python3 -m http.server 8080 &
 exec /usr/sbin/sshd -D -e

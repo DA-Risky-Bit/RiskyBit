@@ -15,5 +15,5 @@ EOF
   chmod 600 /root/.ssh/config
 fi
 
-unset SVC_PRIVKEY_B64
+unset SVC_PRIVKEY_B64 PLAYER_PW
 exec /usr/sbin/sshd -D -e
