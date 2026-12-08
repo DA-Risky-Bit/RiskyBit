@@ -142,6 +142,7 @@ services:
       - PGPASSWORD=${DB_PASS:?DB_PASS must be set}
       - PGDATABASE=riskybit
       - INTERNAL_JWT_SECRET=${INTERNAL_SECRET:?INTERNAL_SECRET must be set}
+      - COOKIE_DOMAIN=.${DOMAIN:?DOMAIN must be set}
     networks:
       - internal-backend
     volumes:
