@@ -1,3 +1,6 @@
+# Created using Claude Opus 5.5
+# Bitte gib mir für eine der Personen im Szenario eine Systemprompt, und erstelle eine Kopie des Modelfiles, worin das Model auf das Szenario angepasst wird.
+
 FROM qwen3:4b
 
 # --- Sampling --------------------------------------------------------------
