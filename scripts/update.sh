@@ -12,6 +12,16 @@ trap 'on_err $? $LINENO "$BASH_COMMAND"' ERR
 
 die() { echo "Error: $1" >&2; exit "${2:-1}"; }
 
+# Run a command as the owner of the project directory instead of root,
+# so files git creates (objects, refs, submodules...) are not owned by root.
+as_repo_owner() {
+    if [ "$REPO_UID" -eq 0 ]; then
+        "$@"
+    else
+        sudo -H -u "$REPO_USER" --preserve-env=SSH_AUTH_SOCK -- "$@"
+    fi
+}
+
 # Helper to parse key=value lines into an associative array
 parse_env() {
     local -n _arr=$1
@@ -46,7 +56,7 @@ if [ "$EUID" -ne 0 ]; then
 fi
 
 step="running pre-flight checks"
-for cmd in docker git find sed grep gpg; do
+for cmd in docker git find sed grep gpg stat; do
     command -v "$cmd" >/dev/null 2>&1 || die "required command not found: $cmd"
 done
 docker compose version >/dev/null 2>&1 \
@@ -56,6 +66,14 @@ docker info >/dev/null 2>&1 \
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
     || die "'$(pwd)' is not inside a git repository. Run update from the project directory."
 [ -d config ] || die "config directory not found in '$(pwd)'. Run this from the project directory."
+
+# Only now do we know we're in the project directory, so read its owner here
+REPO_UID=$(stat -c %u .)
+REPO_USER=$(stat -c %U .)
+if [ "$REPO_UID" -ne 0 ]; then
+    command -v sudo >/dev/null 2>&1 \
+        || die "required command not found: sudo (needed to run git as $REPO_USER)"
+fi
 
 step="checking setup configuration"
 for f in "$SECRETS_FILE" "$HOST_KEY_FILE" "$ENV_FILE"; do
@@ -71,22 +89,22 @@ fi
 
 step="pulling Github commits"
 echo "Pulling last Github commits..."
-git fetch >/dev/null
-git pull --ff-only >/dev/null \
+as_repo_owner git fetch >/dev/null
+as_repo_owner git pull --ff-only >/dev/null \
     || die "git pull failed (local changes or diverged branch?). Resolve it manually and re-run update."
 
 if [ $dev -eq 1 ]; then
     step="updating git submodules"
     echo "Updating git submodules..."
-    git submodule sync --recursive >/dev/null
-    git submodule update --init --recursive --remote >/dev/null
-    git submodule foreach --recursive 'git switch main >/dev/null && git pull --ff-only >/dev/null'
+    as_repo_owner git submodule sync --recursive >/dev/null
+    as_repo_owner git submodule update --init --recursive --remote >/dev/null
+    as_repo_owner git submodule foreach --recursive 'git switch main >/dev/null && git pull --ff-only >/dev/null'
 fi
 
 step="preparing config files"
 echo "Preparing files for docker..."
 trap - ERR; set +e
-find config -type f -exec sh -c '
+as_repo_owner find config -type f -exec sh -c '
     for f; do
         grep -qI . "$f" && sed -i "s/\r$//" "$f"
     done

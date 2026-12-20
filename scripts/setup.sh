@@ -11,6 +11,16 @@ trap 'on_err $? $LINENO "$BASH_COMMAND"' ERR
 
 die() { echo "Error: $1" >&2; exit "${2:-1}"; }
 
+# Run a command as the owner of the project directory instead of root,
+# so files created in the repo (git objects, refs, submodules...) are not owned by root.
+as_repo_owner() {
+    if [ "$EUID" -eq "$REPO_UID" ]; then
+        "$@"
+    else
+        sudo -H -u "$REPO_USER" --preserve-env=SSH_AUTH_SOCK -- "$@"
+    fi
+}
+
 dev=0
 for a in "$@"; do
   case $a in
@@ -68,7 +78,7 @@ if ! output=$(docker info 2>&1); then
 fi
 
 step="running pre-flight checks"
-for cmd in git find sed grep tr head openssl gpg; do
+for cmd in git find sed grep tr head openssl gpg stat; do
     command -v "$cmd" >/dev/null 2>&1 || die "required command not found: $cmd"
 done
 docker compose version >/dev/null 2>&1 \
@@ -77,6 +87,15 @@ git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
     || die "'$(pwd)' is not inside a git repository. Run setup from the project directory."
 [ -t 0 ] || die "an interactive terminal is required (setup prompts for admin credentials)."
 [ ! -e "$SECRETS_FILE" ] || die "$SECRETS_FILE already exists and gpg will not overwrite it. Remove it (or run the remove command) and re-run setup."
+
+# Only now do we know we're in the project directory, so read its owner here
+REPO_UID=$(stat -c %u .)
+REPO_GID=$(stat -c %g .)
+REPO_USER=$(stat -c %U .)
+if [ "$REPO_UID" -ne 0 ]; then
+    command -v sudo >/dev/null 2>&1 \
+        || die "required command not found: sudo (needed to run git as $REPO_USER)"
+fi
 
 TERM_WIDTH=$(tput cols 2>/dev/null || echo 80)
 
@@ -132,7 +151,7 @@ fi
 unset INPUT_DB_PASS
 
 step="domain setup"
-echo "\n--- Domain Setup ---"
+echo -e "\n--- Domain Setup ---"
 read -r -p "Domain to run on [riskybit.at]: " DOMAIN
 DOMAIN=${DOMAIN:-riskybit.at}
 DOMAIN=${DOMAIN,,}
@@ -152,7 +171,7 @@ echo "  2) Use my own certificate (e.g. from an enterprise CA)"
 read -r -p "Choice [1]: " CERT_MODE
 CERT_MODE=${CERT_MODE:-1}
 case $CERT_MODE in 1|2) ;; *) die "invalid choice: $CERT_MODE (use 1 or 2)" ;; esac
-mkdir -p "$CERT_DIR"
+as_repo_owner mkdir -p "$CERT_DIR"
 
 if [ "$CERT_MODE" = "1" ]; then
     # ---- Generate CA (reused if it already exists, so clients keep trusting it) ----
@@ -231,6 +250,10 @@ else
     echo "--> Using your certificate (expires: $(openssl x509 -in "$BYO_CERT" -noout -enddate | cut -d= -f2))."
 fi
 
+# The cert files were written by root inside the repo; hand them to the repo owner
+# (permissions stay as set above: key.pem 600, the rest 644).
+chown "$REPO_UID:$REPO_GID" "$CERT_DIR"/*.pem
+
 step="storing secrets"
 echo -e "\n--- Secrets ---"
 JWT_SECRET=$(gen_secret)
@@ -253,20 +276,20 @@ chmod 600 /etc/docker-app.env
 
 step="pulling Github commits"
 echo "Pulling last Github commits..."
-git fetch >/dev/null
-git pull  >/dev/null
+as_repo_owner git fetch >/dev/null
+as_repo_owner git pull  >/dev/null
 
 if [ $dev -eq 1 ]; then
     step="updating git submodules"
     echo "Pulling git submodules..."
-    git submodule update --init --recursive --remote >/dev/null
+    as_repo_owner git submodule update --init --recursive --remote >/dev/null
 fi
 
 step="preparing config files"
 [ -d config ] || die "config directory not found in '$(pwd)'."
 echo "Preparing files for docker..."
 trap - ERR; set +e
-find config -type f -exec sh -c '
+as_repo_owner find config -type f -exec sh -c '
     for f; do
         grep -qI . "$f" && sed -i "s/\r$//" "$f"
     done

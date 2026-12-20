@@ -11,6 +11,16 @@ ENV_FILE="/etc/docker-app.env"
 SECRETS_FILE="/etc/riskybit-secrets.gpg"
 HOST_KEY_FILE="/etc/riskybit-host.key"
 
+# Run a command as the owner of the project directory instead of root,
+# so files git creates (FETCH_HEAD, objects, refs...) are not owned by root.
+as_repo_owner() {
+    if [ "$EUID" -eq "$REPO_UID" ]; then
+        "$@"
+    else
+        sudo -H -u "$REPO_USER" --preserve-env=SSH_AUTH_SOCK -- "$@"
+    fi
+}
+
 dev=0
 gpu=2
 for a in "$@"; do
@@ -125,7 +135,7 @@ elif [[ $gpu -eq 1 ]]; then
 fi
 
 step="running pre-flight checks"
-for cmd in docker curl grep sed awk tr sort gpg; do
+for cmd in docker curl grep sed awk tr sort gpg git stat; do
     command -v "$cmd" >/dev/null 2>&1 || die "required command not found: $cmd"
 done
 (( BASH_VERSINFO[0] > 4 || ( BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 3 ) )) \
@@ -134,6 +144,14 @@ docker compose version >/dev/null 2>&1 \
     || die "the 'docker compose' plugin is not available. Install Docker Compose v2."
 docker info >/dev/null 2>&1 \
     || die "cannot connect to the Docker daemon. Is it running, and do you have permission to use it?"
+
+REPO_UID=$(stat -c %u .)
+REPO_USER=$(stat -c %U .)
+if [ "$EUID" -ne "$REPO_UID" ]; then
+    command -v sudo >/dev/null 2>&1 \
+        || die "required command not found: sudo (needed to run git as $REPO_USER)"
+fi
+
 step="validating docker compose configuration"
 if ! cfg_out=$(docker compose --env-file "$ENV_FILE" "${compose_args[@]}" config -q 2>&1); then
    die "docker compose configuration check failed."$'\n'$cfg_out
@@ -141,19 +159,19 @@ fi
 
 step="fetching git updates"
 trap - ERR; set +e
-git fetch >/dev/null
+as_repo_owner git fetch >/dev/null
 fetch_rc=$?
 set -e; trap 'on_err $? $LINENO "$BASH_COMMAND"' ERR
 [ "$fetch_rc" -eq 0 ] || echo "Warning: 'git fetch' failed (exit $fetch_rc); continuing with local git state." >&2
 
 if [ $dev -eq 1 ]; then
     step="checking git submodules"
-    git submodule status --recursive >/dev/null 2>&1 \
+    as_repo_owner git submodule status --recursive >/dev/null 2>&1 \
         || die "unable to read git submodule status (is '$(pwd)' a git repository?)"
 fi
 
 if [ $dev -eq 1 ]; then
-    if git submodule status --recursive | grep -q '^[-+U]'; then
+    if as_repo_owner git submodule status --recursive | grep -q '^[-+U]'; then
         echo "$__error_submodules_missing"
         exit 1
     else
