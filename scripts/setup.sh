@@ -16,8 +16,11 @@ die() { echo "Error: $1" >&2; exit "${2:-1}"; }
 as_repo_owner() {
     if [ "$EUID" -eq "$REPO_UID" ]; then
         "$@"
+    elif [ "$EUID" -eq 0 ]; then
+        setpriv --reuid="$REPO_UID" --regid="$REPO_GID" --init-groups \
+            env HOME="$REPO_HOME" USER="$REPO_USER" LOGNAME="$REPO_USER" "$@"
     else
-        sudo -H -u "$REPO_USER" --preserve-env=SSH_AUTH_SOCK -- "$@"
+        die "cannot run git as $REPO_USER: run this script as root or as $REPO_USER."
     fi
 }
 

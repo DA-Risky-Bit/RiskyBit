@@ -15,10 +15,13 @@ die() { echo "Error: $1" >&2; exit "${2:-1}"; }
 # Run a command as the owner of the project directory instead of root,
 # so files git creates (objects, refs, submodules...) are not owned by root.
 as_repo_owner() {
-    if [ "$REPO_UID" -eq 0 ]; then
+    if [ "$EUID" -eq "$REPO_UID" ]; then
         "$@"
+    elif [ "$EUID" -eq 0 ]; then
+        setpriv --reuid="$REPO_UID" --regid="$REPO_GID" --init-groups \
+            env HOME="$REPO_HOME" USER="$REPO_USER" LOGNAME="$REPO_USER" "$@"
     else
-        sudo -H -u "$REPO_USER" --preserve-env=SSH_AUTH_SOCK -- "$@"
+        die "cannot run git as $REPO_USER: run this script as root or as $REPO_USER."
     fi
 }
 
