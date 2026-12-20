@@ -17,6 +17,11 @@ as_repo_owner() {
     if [ "$EUID" -eq "$REPO_UID" ]; then
         "$@"
     elif [ "$EUID" -eq 0 ]; then
+        # Already root: drop straight to the owner. No sudo/doas, no password.
+        : "${REPO_GID:=$(stat -c %g .)}"
+        : "${REPO_HOME:=$(awk -F: -v u="$REPO_UID" '$3 == u { print $6; exit }' /etc/passwd)}"
+        [ -n "$REPO_GID" ] && [ -n "$REPO_HOME" ] \
+            || die "could not look up the group or home directory of $REPO_USER."
         setpriv --reuid="$REPO_UID" --regid="$REPO_GID" --init-groups \
             env HOME="$REPO_HOME" USER="$REPO_USER" LOGNAME="$REPO_USER" "$@"
     else
@@ -95,9 +100,12 @@ git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
 REPO_UID=$(stat -c %u .)
 REPO_GID=$(stat -c %g .)
 REPO_USER=$(stat -c %U .)
-if [ "$REPO_UID" -ne 0 ]; then
-    command -v sudo >/dev/null 2>&1 \
-        || die "required command not found: sudo (needed to run git as $REPO_USER)"
+REPO_HOME=$(getent passwd "$REPO_UID" 2>/dev/null | cut -d: -f6) || true
+[ -n "$REPO_HOME" ] || REPO_HOME=$(awk -F: -v u="$REPO_UID" '$3 == u { print $6; exit }' /etc/passwd)
+if [ "$EUID" -eq 0 ] && [ "$REPO_UID" -ne 0 ]; then
+    command -v setpriv >/dev/null 2>&1 \
+        || die "required command not found: setpriv (part of util-linux; needed to run git as $REPO_USER)"
+    [ -n "$REPO_HOME" ] || die "could not find the home directory of $REPO_USER."
 fi
 
 TERM_WIDTH=$(tput cols 2>/dev/null || echo 80)
