@@ -36,16 +36,5 @@ ON CONFLICT DO NOTHING;
 
 -- Wake the container worker so it picks up the backfilled jobs right away
 SELECT pg_notify('container_jobs', 'backfill');
-
--- Chat personas the users can talk to, each played by the given Ollama model
-INSERT INTO public.persona (name, description, model) VALUES
-('Thomas Berger', 'IT-Security', 'rb_qwen'),
-('Sabine Gruber', 'Personal', 'rb_qwen'),
-('Maria Huber', 'PR', 'rb_qwen');
-
-INSERT INTO public.chat_users (id, user_id, email, hashpass)
-OVERRIDING SYSTEM VALUE
-VALUES (0, 0, :'admin_email', crypt(:'admin_pass', gen_salt('bf')))
-ON CONFLICT (id) DO NOTHING;
 EOSQL
 echo "--> Admin user and lobby code ensured."
