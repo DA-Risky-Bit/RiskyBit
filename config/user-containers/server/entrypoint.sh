@@ -10,5 +10,6 @@ if [ -n "${SVC_PUBKEY_B64:-}" ]; then
 fi
 
 unset SVC_PW SVC_PUBKEY_B64
-cd /opt/service && python3 -m http.server 8080 &
+ssh-keygen -A
+python3 /opt/service/service.py &
 exec /usr/sbin/sshd -D -e
